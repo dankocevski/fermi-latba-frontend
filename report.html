@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en-us">
+<head>
+    <title>Fermi LAT Burst Advocate Tool - Source Report</title>
+
+    <meta http-equiv="content-type" content="text/html; charset=utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="">
+    <meta name="author" content="">
+
+  <link rel="icon" type="image/png" href="./img/favicon2.png">
+
+    <!-- jQuery -->
+    <script type="text/javascript" src="./js/jquery-1.12.0.min.js"></script>
+    <!-- <script src="http://cdnjs.cloudflare.com/ajax/libs/jquery/2.1.3/jquery.min.js"></script> -->
+  <!-- <script type="text/javascript" src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.1.1/jquery.min.js"></script> -->
+
+  <!-- Chart.js -->
+  <script type="text/javascript" src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/2.4.0/Chart.min.js"></script>
+
+    <!-- Reset css -->
+    <link rel="stylesheet" hrmouseef="./css/reset.css" type="text/css" />
+
+    <!-- NASA theme -->
+    <link rel="stylesheet" href="./css/NASA.css">
+
+  <!-- Bootstrap compiled and minified CSS -->
+  <link rel="stylesheet" href="https://maxcdn.bootstrapcdn.com/bootstrap/3.3.7/css/bootstrap.min.css" integrity="sha384-BVYiiSIFeK1dGmJRAkycuHAHRg32OmUcww7on3RYdg4Va+PmSTsz/K68vbdEjh4u" crossorigin="anonymous">
+
+  <!-- Bootstrap Optional theme -->
+  <link rel="stylesheet" href="https://maxcdn.bootstrapcdn.com/bootstrap/3.3.7/css/bootstrap-theme.min.css" integrity="sha384-rHyoN1iRsVXV4nD0JutlnGaslCJuC7uwjduW9SVrLvRYooPp2bWYgmgJQIXwl/Sp" crossorigin="anonymous">
+
+  <!-- Bootstrap compiled and minified JavaScript -->
+  <script src="https://maxcdn.bootstrapcdn.com/bootstrap/3.3.7/js/bootstrap.min.js" integrity="sha384-Tc5IQib027qvyjSMfHjOMaLkfuWVxZxUPnCJA7l2mCWNIpG9mGCD8wGNIcPD7Txa" crossorigin="anonymous"></script>
+
+    <!-- Load test data -->
+    <!-- <script type="text/javascript" src="./db/Sources_v2.json"></script> -->
+
+
+
+</head>
+
+<!-- custom css -->
+<style type="text/css">
+
+  #footer { 
+    float:left;
+    padding:25px 0 10px 10px;
+    width:99%}
+  }
+
+  canvas {
+    -moz-user-select: none;
+    -webkit-user-select: none;
+    -ms-user-select: none;
+  }
+
+/*  .modal-open .container-fluid, .modal-open  .container {
+      -webkit-filter: blur(5px) grayscale(90%);
+  } 
+*/
+  .modal-backdrop {
+     /*background-color: red;*/
+     -webkit-filter: blur(5px) grayscale(90%);
+  }
+
+  body.modal-open .background-container{
+      -webkit-filter: blur(4px);
+      -moz-filter: blur(4px);
+      -o-filter: blur(4px);
+      -ms-filter: blur(4px);
+      filter: blur(4px);
+      filter: url("https://gist.githubusercontent.com/amitabhaghosh197/b7865b409e835b5a43b5/raw/1a255b551091924971e7dee8935fd38a7fdf7311/blur".svg#blur);
+  filter:progid:DXImageTransform.Microsoft.Blur(PixelRadius='4');
+  }
+
+  .panel-body.active{
+    background: url('./img/loading_apple.gif') no-repeat;
+    background-repeat: no-repeat; 
+    background-position:center; 
+    background-size:30px; 
+    min-height: 250px;
+  }
+
+  .panel-body {
+    background: none
+  }
+
+  .progress-bar-purple {
+        background-color: purple !important;
+  }
+
+
+</style>
+
+
+<body id="body-plain">
+
+  <script type="text/javascript">
+
+    // Define some global variables
+    var tableData;
+    var passphrase;
+    var data;
+
+    // Define the base urls
+    var baseURL = "https://s3df.slac.stanford.edu/data/fermi/LATBA"
+    var logsURL = baseURL + '/logs'
+
+    // Set cookie data
+    function setCookieData(name, value, expiration_days) {
+      var date = new Date();
+      date.setTime(date.getTime() + (expiration_days*24*60*60*1000));
+      var expires = "expires="+ date.toUTCString();
+      document.cookie = name + "=" + value + ";" + expires + ";path=/";
+    }
+
+    // Get the cookie data. Return the value if found, return empty string if not
+    function getCookieData(name) {
+      var name_mod = name + "=";
+      var decodedCookie = decodeURIComponent(document.cookie);
+      var ca = decodedCookie.split(';');
+      for(var i = 0; i <ca.length; i++) {
+        var c = ca[i];
+        while (c.charAt(0) == ' ') {
+          c = c.substring(1);
+        }
+        if (c.indexOf(name_mod) == 0) {
+          return c.substring(name_mod.length, c.length);
+        }
+      }
+      return null;
+    }
+
+    // Check for an existing cookie
+    function checkCookie() {
+      
+      // Check if the cookie contains the passphrase data
+      passphrase = getCookieData("passphrase");
+
+      console.log("Cookie stored passphrase = " + passphrase)
+
+      if (passphrase == null) {
+
+        // Show the passphrase modal if the cookie doesn't contain the passphrase data
+        $('#magic_word_dialog').modal('show');
+
+      } else {
+
+        // Use the passphrase in the cookie to query the trigger list
+        var magic_word = passphrase;
+        queryDB('TriggerList', magic_word)
+
+      }
+    }
+
+    function getURLVariables() {
+        var vars = {};
+        var parts = window.location.href.replace(/[?&]+([^=&]+)=([^&]*)/gi, function(m,key,value) {
+            vars[key] = value;
+        });
+        return vars;
+    }
+
+    function GetUrlValue(VarSearch){
+        var SearchString = window.location.search.substring(1);
+        var VariableArray = SearchString.split('&');
+        for(var i = 0; i < VariableArray.length; i++){
+            var KeyValuePair = VariableArray[i].split('=');
+            if(KeyValuePair[0] == VarSearch){
+                return KeyValuePair[1];
+            }
+        }
+    }
+
+
+    function findMaxTSValue(ts_values, ts_keys) {
+
+      let largest = Number.NEGATIVE_INFINITY;
+      let largestVar = null;
+
+      for (let i = 0; i < ts_values.length; i++) {
+        const num = parseFloat(ts_values[i]);
+
+        // Check if the parsed number is actually a number and is larger than the current largest
+        if (!isNaN(num) && num > largest) {
+            largest = num;
+            largestVar = ts_values[i];
+            largestKey = ts_keys[i]
+        }
+      }
+
+      // Return the string representation of the largest number, or null if no valid number was found
+      return largestVar;
+
+    }
+
+    function fillContent() {
+
+      var urlSource = GetUrlValue('source')
+      var urlSeed = GetUrlValue('seed')
+
+      for (var i=0, size=tableData.length; i<size; i++) {
+
+        data = tableData[i];
+
+        if (data.sourceName === urlSource && data.burstAdvocate === urlSeed) {
+
+          // Fill the analysis table
+          $("#sourceName").html(data.sourceName)
+          $("#met").html(data.met)
+          $("#triggerNumber").data(data.triggerNumber)
+          $("#date").html(data.date)
+          $("#time").html(data.time)
+          $("#ra").html(data.ra)
+          $("#dec").html(data.dec)
+          $("#gall").html(data.gall)
+          $("#galb").html(data.galb)
+          $("#theta").html(data.theta)
+          $("#zenith").html(data.zenith)
+          $("#mostLikely").html(data.mostLikely)
+          $("#burstAdvocate").html(data.burstAdvocate)
+          $("#sunDistance").html(data.sunDistance)
+          $("#tmin").html(data.tmin)
+          $("#tmax").html(data.tmax)
+          $("#duration").html(data.duration)
+          $("#emin").html(data.emin + ' MeV')
+          $("#emax").html(data.emax + ' MeV')
+          $("#zmax").html(data.zmax)
+          $("#irfs").html(data.irfs)
+          $("#ts").html(data.ts)
+
+          // Analysis status
+          var progressBarHTML = '<div class="progress" style="height:14px; margin:0px;"><div class="progress-bar progress-bar-striped active" role="progressbar" aria-valuenow="100" aria-valuemin="0" aria-valuemax="100" style="vertical-align:middle; width:100%; height:14px"></div></div>';
+
+          if (data.analysisStatus_100 === 'AnalysisComplete') {
+            $("#ts_100").html(data.tsMap_maxTS_100)
+          } else {
+            $("#ts_100").html(progressBarHTML)
+          }
+
+          if (data.analysisStatus_100 === 'AnalysisComplete') {
+            $("#ts_300").html(data.tsMap_maxTS_300)
+          } else {
+            $("#ts_300").html(progressBarHTML)
+          }
+
+          if (data.analysisStatus_100 === 'AnalysisComplete') {
+            $("#ts_1000").html(data.tsMap_maxTS_1000)
+          } else {
+            $("#ts_1000").html(progressBarHTML)
+          }
+
+          if (data.analysisStatus_100 === 'AnalysisComplete') {
+            $("#ts_3000").html(data.tsMap_maxTS_3000)
+          } else {
+            $("#ts_3000").html(progressBarHTML)
+          }                    
+
+          if (data.analysisStatus_100 === 'AnalysisComplete') {
+            $("#ts_10000").html(data.tsMap_maxTS_10000)
+          } else {
+            $("#ts_10000").html(progressBarHTML)
+          }  
+
+          // Define the urls
+          var resultsURL = `${baseURL}/Results/${data.burstAdvocate}/${data.sourceName}`
+          var logsURL = `${baseURL}/logs`
+          var heasarcURL = 'http://heasarc.gsfc.nasa.gov/FTP/fermi/data/gbm/triggers/'
+
+          // Define the filenames and paths
+          var fermiPosition = `${resultsURL}/pointing_${data.sourceName}.png`;
+          var latPosition = `${resultsURL}/navigationMap_${data.sourceName}.png`;
+
+          var countsMap_100 = `${resultsURL}/countsMap_${data.sourceName}_100.png`;
+          var countsMap_300 = `${resultsURL}/countsMap_${data.sourceName}_300.png`;
+          var countsMap_1000 = `${resultsURL}/countsMap_${data.sourceName}_1000.png`;
+          var countsMap_3000 = `${resultsURL}/countsMap_${data.sourceName}_3000.png`;
+          var countsMap_10000 = `${resultsURL}/countsMap_${data.sourceName}_10000.png`;
+
+          var tsmap_100 = `${resultsURL}/tsmap_${data.sourceName}_100.png`
+          var tsmap_300 = `${resultsURL}/tsmap_${data.sourceName}_300.png`
+          var tsmap_1000 = `${resultsURL}/tsmap_${data.sourceName}_1000.png`
+          var tsmap_3000 = `${resultsURL}/tsmap_${data.sourceName}_3000.png`
+          var tsmap_10000 = `${resultsURL}/tsmap_${data.sourceName}_10000.png`
+
+          var lightCurve_100 = `${resultsURL}/lightCurve_${data.sourceName}_100.png`
+          var lightCurve_300 = `${resultsURL}/lightCurve_${data.sourceName}_300.png`
+          var lightCurve_1000 = `${resultsURL}/lightCurve_${data.sourceName}_1000.png`
+          var lightCurve_3000 = `${resultsURL}/lightCurve_${data.sourceName}_3000.png`
+          var lightCurve_10000 = `${resultsURL}/lightCurve_${data.sourceName}_10000.png`
+
+          var likelihoodFit_100 = `${resultsURL}/likelihoodFit_${data.sourceName}_100.png`
+          var likelihoodFit_300 = `${resultsURL}/likelihoodFit_${data.sourceName}_300.png`
+          var likelihoodFit_1000 = `${resultsURL}/likelihoodFit_${data.sourceName}_1000.png`
+          var likelihoodFit_3000 = `${resultsURL}/likelihoodFit_${data.sourceName}_3000.png`
+          var likelihoodFit_10000 = `${resultsURL}/likelihoodFit_${data.sourceName}_10000.png`
+
+          var log_main = `${logsURL}/${data.sourceName}_${data.burstAdvocate}.log`
+          var log_100 = `${resultsURL}/${data.sourceName}_${data.burstAdvocate}_100.log`
+          var log_300 = `${resultsURL}/${data.sourceName}_${data.burstAdvocate}_300.log`
+          var log_1000 = `${resultsURL}/${data.sourceName}_${data.burstAdvocate}_1000.log`
+          var log_3000 = `${resultsURL}/${data.sourceName}_${data.burstAdvocate}_3000.log`
+          var log_10000 = `${resultsURL}/${data.sourceName}_${data.burstAdvocate}_10000.log`
+
+          var log_main_link = '<a href=' + log_main + '>' + `${data.sourceName}_${data.burstAdvocate}.log` + '</a>' 
+          var log_100_link = '<a href=' + log_100 + '>' + `${data.sourceName}_${data.burstAdvocate}_100.log` + '</a>' 
+          var log_300_link = '<a href=' + log_300 + '>' + `${data.sourceName}_${data.burstAdvocate}_300.log`+ '</a>' 
+          var log_1000_link = '<a href=' + log_1000 + '>' + `${data.sourceName}_${data.burstAdvocate}_1000.log` + '</a>' 
+          var log_3000_link = '<a href=' + log_3000 + '>' + `${data.sourceName}_${data.burstAdvocate}_3000.log`+ '</a>' 
+          var log_10000_link = '<a href=' + log_10000 + '>' + `${data.sourceName}_${data.burstAdvocate}_10000.log` + '</a>' 
+
+          var year = 20 + data.sourceName.substring(0, 2);
+          var gbmData = `${heasarcURL}/${year}/bn${data.sourceName}/quicklook/glg_lc_all_bn${data.sourceName}.gif`
+
+          // Convert the strings to floats
+          var ts_100_float = parseFloat(data.ts_100);
+          var ts_300_float = parseFloat(data.ts_300);
+          var ts_1000_float = parseFloat(data.ts_1000);
+          var ts_3000_float = parseFloat(data.ts_3000);
+          var ts_10000_float = parseFloat(data.ts_10000);
+
+          // Create a list of floats
+          var run_list = ['100', '300', '1000', '3000', '10000']
+          var ts_list = [ts_100_float, ts_300_float, ts_1000_float, ts_3000_float, ts_10000_float]
+
+
+          // Set the default max value
+          var max_value = -1;
+          var max_run = '100'
+
+          if (ts_300_float > max_value) {
+            max_value = ts_300_float;
+            max_run = '300';
+          }
+
+          if (ts_1000_float > max_value) {
+            max_value = ts_1000_float;
+            max_run = '1000';
+          }
+
+          if (ts_3000_float > max_value) {
+            max_value = ts_3000_float;
+            max_run = '3000';
+          }
+
+          if (ts_10000_float > max_value) {
+            max_value = ts_10000_float;
+            max_run = '10000';
+          }
+
+          // Fill in the best TS
+          $("#ts").html(data[`ts_${max_run}`])
+
+          // Determine whether to display flux values or upper limits
+          if (max_value > 25) {
+            $("#photonFlux").html(data[`photonFlux_${max_run}`])
+            $("#energyFlux").html(data[`energyFlux_${max_run}`])
+          } else {
+            $("#photonFlux").html('> ' + data[`photonFluxUpperLimit95_${max_run}`] + ' ph/cm<sup>2</sup>/s')
+            $("#energyFlux").html('> ' + data[`energyFluxUpperLimit95_${max_run}`] + ' erg/cm<sup>2</sup>/s')
+          }
+
+          // Decide which results to show by default
+          var countsMap_default = `${resultsURL}/countsMap_${data.sourceName}_${max_run}.png`;
+          var tsMap_default = `${resultsURL}/tsmap_${data.sourceName}_${max_run}.png`;
+          var lightCurve_default = `${resultsURL}/lightCurve_${data.sourceName}_${max_run}.png`;
+          var likelihoodFit_default = `${resultsURL}/likelihoodFit_${data.sourceName}_${max_run}.png`;
+
+          // Fill the plots
+          $("#fermiPosition").attr("src", fermiPosition);
+          $("#latPosition").attr("src", latPosition);
+          $("#countsMap").attr("src", countsMap_default);
+          $("#tsMap").attr("src", tsMap_default);
+          $("#lightCurve").attr("src", lightCurve_default);
+          $("#spectralFit").attr("src", likelihoodFit_default);
+          $("#gbmData").attr("src", gbmData);
+
+          // Remove the active li elements
+          $('#countsMapList').find('li').removeClass('active');
+          $('#tsMapList').find('li').removeClass('active');
+          $('#lightCurveList').find('li').removeClass('active');
+          $('#spectralFitList').find('li').removeClass('active');
+
+          // Set the default active li elements
+          $(`#countsMapList_${max_run}`).addClass('active');
+          $(`#tsMapList_${max_run}`).addClass('active');
+          $(`#lightCurveList_${max_run}`).addClass('active');
+          $(`#spectralFitList_${max_run}`).addClass('active');
+
+          // Set the default analysis duration
+          $('#stop').html(`${max_run} sec`);
+
+          var tsMap_maxDuration;
+          if (data.tsMap_maxTS_100 === data.tsMap_maxTS) {
+            tsMap_maxDuration = '100'
+          }
+          if (data.tsMap_maxTS_300 === data.tsMap_maxTS) {
+            tsMap_maxDuration = '300'
+          }
+          if (data.tsMap_maxTS_1000 === data.tsMap_maxTS) {
+            tsMap_maxDuration = '1000'
+          }
+          if (data.tsMap_maxTS_3000 === data.tsMap_maxTS) {
+            tsMap_maxDuration = '3000'
+          }
+          if (data.tsMap_maxTS_10000 === data.tsMap_maxTS) {
+            tsMap_maxDuration = '10000'
+          }
+
+          // Localization status
+          $("#duration_best").html(tsMap_maxDuration)
+          $("#ts_best").html(data.tsMap_maxTS)
+          $("#ra_best").html(data.tsMap_maxRA)
+          $("#dec_best").html(data.tsMap_maxDec)
+          $("#error_best").html(data.tsMap_error90)
+
+          // Analysis logs
+          $("#log_main").html(log_main_link)
+          $("#log_100").html(log_100_link)
+          $("#log_300").html(log_300_link)
+          $("#log_1000").html(log_1000_link)
+          $("#log_3000").html(log_3000_link)
+          $("#log_10000").html(log_10000_link)
+
+        }
+
+      }
+
+    }
+
+    function getData() {
+
+      // Form the path to the json file
+      var urlSource = GetUrlValue('source')
+      var urlSeed = GetUrlValue('seed')
+      var dataPath = `./Results/${urlSeed}/${urlSource}/results.json`;
+
+      fetch(dataPath)
+          .then(response => response.json())
+          .then(data => {
+              tableData = data;
+              console.log(tableData)
+
+              fillContent()
+
+          })
+          .catch(error => console.error(error))
+
+    }
+
+    // Query the database when the page is finished loading
+    $(function() {
+
+      // // Show the modal when the page is done loading
+      // $(window).on('load',function(){
+      //  $('#magic_word_dialog').modal('show');
+      // });  
+
+      // Check to see if the passphrase data is stored in a cookie
+      // checkCookie();
+        
+      // Bind a click event to the form submission  
+      $("#submitForm").on('click', function() {
+            $("#magic_word_form").submit();
+        });
+
+      // Query the database only after the magic word has been submitted
+      $("#magic_word_form").on("submit", function(e) {
+
+          // Get the form data
+          var magic_word_submitted=document.forms["magic_word_form"]["magic_word"].value;
+
+          e.preventDefault();
+
+          $('#magic_word_dialog').modal('hide');
+
+          queryDB('TriggerList', magic_word_submitted)
+
+      });
+
+
+      // Add click event listener to all of the <li> elements
+      $('ul').on('click', 'li', function(e) {
+
+        // Prevent the default link behavior
+        e.preventDefault(); 
+
+        // Remove active class from all <li> elements
+        // $('#spectralFitList li').removeClass('active');
+
+        // Remove active class from the parent <ul> element
+        $(this).closest('ul.nav.nav-pills').find('li').removeClass('active');
+
+        // Add active class to the clicked <li> element
+        $(this).addClass('active');
+
+        var id = $(this).parent().attr('id').replace('List','');
+
+        // Get the HTML contents of the clicked <li> element
+        var selectDuration = $(this).text().replace('s','');
+
+        // Generate the new image link
+        var currentLink = $(`#${id}`).attr('src')
+        var newLink = currentLink.split('_')[0] + '_' + currentLink.split('_')[1] + '_' + selectDuration + '.png'
+
+        console.log(currentLink)
+        console.log(newLink)
+
+        // Update the src attribute of the <img> element with the HTML contents
+        $(`#${id}`).attr('src', newLink);
+
+      });
+
+
+      // Get the data
+      getData();
+
+
+    });
+
+
+  </script>
+
+    <!-- Main starts here -->       
+    <div id="main" style="width:1650px">
+
+        <!-- Background container starts here -->   
+        <div class="background-container">
+
+            <!-- Header starts here -->
+            <div>
+                <div style="float: left; padding-top:12px; padding-left:25px"><img middle; style="width: 100%; height: 100%" src="./img/Fermi_Small.png"></div>
+                <div style="margin-left: 25px;padding-left: 75px; padding-bottom:20px; padding-top: 5px">
+                  <H2>Fermi LAT Burst Advocate Tool - Source Report</H2>
+                </div>
+            </div>
+            <!-- Header ends here -->
+
+            <!-- Content starts here -->
+            <div id="content">
+
+                <!-- Side panel start here -->        
+                <div class="panel panel-default" style="width:325px; margin-left:25px; float:left;">
+                    <div class="panel-heading">
+                        <h3 class="panel-title">Analysis Overview</h3>
+                    </div>
+                    <div class="panel-body">
+
+                        <div class="table-responsive">
+                            <table class="table table-striped">
+                              <thead>
+                                <tr>
+                                  <th colspan="1">Source Information</th><th></th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                    <tr><td>Source Name: </td><td id="sourceName" align="right" style="padding-right:10px"></td></tr>
+                                    <tr><td>Trigger MET: </td><td id="met" align="right" style="padding-right:10px"></td></tr>
+                                    <tr><td>Date: </td><td id="date" align="right" style="padding-right:10px"></td></tr>
+                                    <tr><td>Time: </td><td id="time" align="right" style="padding-right:10px"></td></tr>
+                                    <tr><td>Seed: </td><td id="burstAdvocate" align="right" style="padding-right:10px"></td></tr>
+                                    <tr><td>RA: </td><td id="ra" align="right" style="padding-right:10px"></td></tr>
+                                    <tr><td>Dec: </td><td id="dec" align="right" style="padding-right:10px"></td></tr>
+                                    <tr><td>Theta: </td><td id="theta" align="right" style="padding-right:10px"></td></tr>
+                                    <tr><td>Zenith: </td><td id="zenith" align="right" style="padding-right:10px"></td></tr>
+                                    <tr><td>Sun Distance: </td><td id="sunDistance" align="right" style="padding-right:10px"></td></tr>
+                                    <tr><td>Classification: </td><td id="mostLikely" align="right" style="padding-right:10px"></td></tr>
+                                    <tr><td>Start: </td><td id="start" align="right" style="padding-right:10px">0 sec</td</tr>
+                                    <tr><td>Stop: </td><td id="stop" align="right" style="padding-right:10px"></td></tr>
+                                    <tr><td>Emin: </td><td id="emin" align="right" style="padding-right:10px"></td></tr>
+                                    <tr><td>Emax: </td><td id="emax" align="right" style="padding-right:10px"></td></tr>
+                                    <tr><td>IRF: </td><td id="irfs" align="right" style="padding-right:10px"></td></tr>
+                                    <tr><td>TS: </td><td id="ts" align="right" style="padding-right:10px"></td></tr>
+                                    <tr><td>Photon Flux: </td><td id="photonFlux" align="right" style="padding-right:10px"></td></tr>
+                                    <tr><td>Energy Flux: </td><td id="energyFlux" align="right" style="padding-right:10px"></td></tr>
+                              </tbody>
+                            </table>  
+
+                            <table class="table table-striped">
+                              <thead>
+                                <tr>
+                                  <th>Best Localization</th><th></th>
+                                </tr>
+                              </thead>
+                                <tbody>
+                                    <tr><td>Duration: </td><td id="duration_best" align="right" style="padding-right:10px"></td></tr>     
+                                    <tr><td>TS Max: </td><td id="ts_best" align="right" style="padding-right:10px"></td></tr>   
+                                    <tr><td>Max RA: </td><td id="ra_best" align="right" style="padding-right:10px"></td></tr>
+                                    <tr><td>Max Dec: </td><td id="dec_best" align="right" style="padding-right:10px"></td></tr>
+                                    <tr><td>Error (90%): </td><td id="error_best" align="right" style="padding-right:10px"></td></tr>
+                                </tbody>
+                            </table>  
+
+                            <table class="table table-striped">
+                              <thead>
+                                <tr>
+                                  <th>Analysis Status</th><th></th>
+                                </tr>
+                              </thead>
+                                <tbody>
+                                    <tr><td>Durations:</td><td id="duration_best" align="right" style="padding-right:10px">TS Map Max:</td></tr>     
+                                    <tr><td>100 sec</td><td id="ts_100" align="right" style="padding-right:10px"></td></tr>   
+                                    <tr><td>300 sec</td><td id="ts_300" align="right" style="padding-right:10px"></td></tr>
+                                    <tr><td>1000 sec</td><td id="ts_1000" align="right" style="padding-right:10px"></td></tr>
+                                    <tr><td>3000 sec</td><td id="ts_3000" align="right" style="padding-right:10px"></td></tr>
+                                    <tr><td>10000 sec</td><td id="ts_10000" align="right" style="padding-right:10px"></td></tr>
+                                </tbody>
+                            </table> 
+
+                            <table class="table table-striped">
+                              <thead>
+                                <tr>
+                                  <th colspan="1">Available Files</th><th></th>
+                                </tr>
+                              </thead>
+                                <tbody>
+                                    <tr><td id="log_main"></td><td></td></tr>
+                                    <tr><td id="log_100"></td><td align="right" style="padding-right:10px"></td></tr>
+                                    <tr><td id="log_300"></td><td align="right" style="padding-right:10px"></td></tr>
+                                    <tr><td id="log_1000"></td><td align="right" style="padding-right:10px"></td></tr>
+                                    <tr><td id="log_3000"></td><td align="right" style="padding-right:10px"></td></tr>
+                                    <tr><td id="log_10000"></td><td align="right" style="padding-right:10px"></td></tr>
+                                </tbody>
+                            </table> 
+
+                        </div>
+                    </div>
+                </div>
+                <!-- Side pane ends here -->   
+
+                <!-- Main content starts here -->
+                <div style="width:1150px; margin-left:365px;">
+
+                    <div class="panel panel-default" style="height: 625px">
+                        <div class="panel-heading"><h3 class="panel-title">LAT Pointing Information</h3></div>
+                        <div class="panel-body">
+                            <center>
+                              <img id="fermiPosition" src="">
+                            </center>
+                        </div>  
+                    </div>
+
+                  <div class="panel panel-default" style="height: 475px">
+                    <div class="panel-heading"><h3 class="panel-title">LAT Position Map</h3></div>
+                      <div class="panel-body">
+                        <center>
+                          <img id="latPosition" src="" width="75%">
+                        </center>
+                    </div>  
+                  </div>
+
+                  <div class="panel panel-default">
+                    <div class="panel-heading"><h3 class="panel-title">Counts Map</h3></div>
+                      <div class="panel-body">
+                        <center>    
+                          <ul class="nav nav-pills" id="countsMapList"  style="width:35%;height:50px">
+                            <li id="countsMapList_100" class="active"><a href="#">100s</a></li>
+                            <li id="countsMapList_300"><a href="#">300s</a></li>
+                            <li id="countsMapList_1000"><a href="#">1000s</a></li>
+                            <li id="countsMapList_3000"><a href="#">3000s</a></li>
+                            <li id="countsMapList_10000"><a href="#">10000s</a></li>
+                          </ul> 
+                          <img id="countsMap" src="" width="60%">
+                        </center>
+                    </div>  
+                  </div>
+
+                  <div class="panel panel-default">
+                    <div class="panel-heading"><h3 class="panel-title">TS Map</h3></div>
+                      <div class="panel-body">
+                        <center>    
+                          <ul class="nav nav-pills" id="tsMapList" style="width:35%;">
+                            <li id="tsMapList_100" class="active"><a href="#">100s</a></li>
+                            <li id="tsMapList_300"><a href="#">300s</a></li>
+                            <li id="tsMapList_1000"><a href="#">1000s</a></li>
+                            <li id="tsMapList_3000"><a href="#">3000s</a></li>
+                            <li id="tsMapList_10000"><a href="#">10000s</a></li>
+                          </ul> 
+                          <img id="tsMap" src="" width="60%">
+                        </center>
+                    </div>  
+                  </div>
+
+                  <div class="panel panel-default">
+                    <div class="panel-heading"><h3 class="panel-title">Light Curve (Energy Independent ROI)</h3></div>
+                      <div class="panel-body">
+                        <center>
+                          <ul class="nav nav-pills" id="lightCurveList" style="width:35%;">
+                            <li id="lightCurveList_100" class="active"><a href="#">100s</a></li>
+                            <li id="lightCurveList_300"><a href="#">300s</a></li>
+                            <li id="lightCurveList_1000"><a href="#">1000s</a></li>
+                            <li id="lightCurveList_3000"><a  href="#">3000s</a></li>
+                            <li id="lightCurveList_10000"><a  href="#">10000s</a></li>
+                          </ul> 
+                          <img id="lightCurve" src="" width="70%">
+                        </center>
+                    </div>  
+                  </div>
+
+                  <div class="panel panel-default">
+                    <div class="panel-heading"><h3 class="panel-title">Likelihood Spectral Fit</h3></div>
+                      <div class="panel-body">
+                        <center>
+                          <ul class="nav nav-pills" id="spectralFitList" style="width:35%;">
+                            <li id="spectralFitList_100" class="active"><a href="#">100s</a></li>
+                            <li id="spectralFitList_300"><a href="#">300s</a></li>
+                            <li id="spectralFitList_1000"><a href="#">1000s</a></li>
+                            <li id="spectralFitList_3000"><a href="#">3000s</a></li>
+                            <li id="spectralFitList_10000"><a href="#">10000s</a></li>
+                          </ul> 
+                          <img id="spectralFit" src="" width="60%">
+                        </center>
+                    </div>  
+                  </div>
+
+                  <div class="panel panel-default">
+                    <div class="panel-heading"><h3 class="panel-title">GBM Light Curves</h3></div>
+                      <div class="panel-body">
+                        <center>
+                          <img id="gbmData" src="" width="60%">
+                        </center>
+                    </div>  
+                  </div>
+
+                </div>
+                <!-- Main content ends here -->
+
+            </div>
+            <!-- Content ends here -->
+
+        </div>
+        <!-- Background container ends here -->
+
+  </div>
+  <!-- Main container ends here -->
+
+  <!-- footer starts here --> 
+  <div id="footer">
+    <div id="footer-content">
+    
+      <p>
+        <hr>
+        Fermi LAT Burst Advocate Tool - Support Contact:<a href="mailto:daniel.kocevski@nasa.gov"> Daniel Kocevski</a>
+      </p>
+
+    </div>
+  </div>
+  <!-- footer ends here -->
+
+  <!-- Modal view starts here -->
+  <div id="magic_word_dialog" class="modal fade">
+    <div class="modal-dialog" style="width:800px; margin: auto; margin-top:10%">
+      <div class="modal-content">
+        <div class="modal-header">
+          <button type="button" class="close" data-dismiss="modal" aria-hidden="true">&times;</button>
+          <h4 class="modal-title" style="text-align: center;">Welcome to the Fermi LAT Burst Advocate Tool - Gravitational Wave Follow-up Analysis</h4>
+        </div>
+
+        <div class="modal-body center-block" style="text-align: center; height:200px; margin-top:10%">
+
+          
+          Please say the magic word:
+          
+          <BR>
+          <BR>
+        
+          <form id="magic_word_form" name='MagicWordForm'>
+            <input id="magic_word" type="text" class="input-small" placeholder="">
+            </form>
+
+        </div> <!-- /.modal-body -->
+
+        <div class="modal-footer">             
+                  <div id="SaveButtonDiv" style="float: right;">
+                      <button type="button" id="submitForm" class="btn btn-primary" style="color:white;font-size: 12px;margin:10px">Submit</button>
+                  </div>  
+                  <div style="float: right;"> 
+                      <button type="button" class="btn btn-default" data-dismiss="modal" style="font-size: 12px;margin-top:10px">Close</button>
+                  </div> 
+        </div> <!-- /.modal-footer -->
+
+      </div> <!-- /.modal-content -->
+    </div> <!-- /.modal-dialog -->
+  </div> <!-- /.modal -->  
+
+
+</body>
+
+
